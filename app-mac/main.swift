@@ -6,6 +6,29 @@ import Carbon
 import AVFoundation
 import UniformTypeIdentifiers
 
+// MARK: - Safe text drawing
+
+// macOS 27: đo/vẽ chữ bằng dictionary thuộc tính Swift bridge tạm đôi khi làm CoreText
+// đọc ra giá trị nil và văng NSInvalidArgumentException (TAttributes::ApplyFont), làm app
+// thoát giữa lúc chụp. Gắn từng thuộc tính vào NSMutableAttributedString để AppKit tự giữ
+// dictionary thật của nó, không đưa dictionary bridge sang CoreText.
+extension NSString {
+    private func safeAttributed(_ attrs: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let s = NSMutableAttributedString(string: self as String)
+        let range = NSRange(location: 0, length: s.length)
+        for (key, value) in attrs { s.addAttribute(key, value: value, range: range) }
+        return s
+    }
+
+    func safeSize(withAttributes attrs: [NSAttributedString.Key: Any]) -> NSSize {
+        safeAttributed(attrs).size()
+    }
+
+    func safeDraw(at point: NSPoint, withAttributes attrs: [NSAttributedString.Key: Any]) {
+        safeAttributed(attrs).draw(at: point)
+    }
+}
+
 // MARK: - Entry Point
 
 var isStandaloneMode = false
@@ -661,7 +684,7 @@ final class OverlayView: NSView {
             .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white
         ]
-        let textSize = (text as NSString).size(withAttributes: attrs)
+        let textSize = (text as NSString).safeSize(withAttributes: attrs)
         let pillRect = NSRect(
             x: center.x - (textSize.width + 16) / 2,
             y: center.y,
@@ -871,8 +894,8 @@ final class CardView: NSView, NSDraggingSource {
             .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.88, blue: 0.55, alpha: 1.0)
         ]
         let info = "✓ Đã copy" as NSString
-        let infoSize = info.size(withAttributes: titleAttrs)
-        info.draw(at: NSPoint(x: 16, y: 9 + (26 - infoSize.height) / 2), withAttributes: titleAttrs)
+        let infoSize = info.safeSize(withAttributes: titleAttrs)
+        info.safeDraw(at: NSPoint(x: 16, y: 9 + (26 - infoSize.height) / 2), withAttributes: titleAttrs)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -1175,7 +1198,7 @@ final class AnnotationCanvasView: NSView {
     private func textBoundingBox(origin: CGPoint, text: String, fontSize: CGFloat) -> CGRect {
         let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
         let attrs: [NSAttributedString.Key: Any] = [.font: font]
-        let size = (text as NSString).size(withAttributes: attrs)
+        let size = (text as NSString).safeSize(withAttributes: attrs)
         return CGRect(
             x: origin.x - 4,
             y: origin.y - 2,
@@ -1436,7 +1459,7 @@ final class AnnotationCanvasView: NSView {
                 .foregroundColor: NSColor.white
             ]
             let str = text as NSString
-            let textSize = str.size(withAttributes: attrs)
+            let textSize = str.safeSize(withAttributes: attrs)
             let padH: CGFloat = 12.0
             let padV: CGFloat = 6.0
             let badgeW = textSize.width + padH * 2
@@ -1458,7 +1481,7 @@ final class AnnotationCanvasView: NSView {
             ctx.addPath(bgPath)
             ctx.strokePath()
 
-            str.draw(at: CGPoint(x: badgeOrigin.x + padH, y: badgeOrigin.y + padV), withAttributes: attrs)
+            str.safeDraw(at: CGPoint(x: badgeOrigin.x + padH, y: badgeOrigin.y + padV), withAttributes: attrs)
 
         case .bottomLeft:
             let font = NSFont.systemFont(ofSize: 15, weight: .bold)
@@ -1467,7 +1490,7 @@ final class AnnotationCanvasView: NSView {
                 .foregroundColor: NSColor.white
             ]
             let str = text as NSString
-            let textSize = str.size(withAttributes: attrs)
+            let textSize = str.safeSize(withAttributes: attrs)
             let padH: CGFloat = 12.0
             let padV: CGFloat = 6.0
             let badgeW = textSize.width + padH * 2
@@ -1486,7 +1509,7 @@ final class AnnotationCanvasView: NSView {
             ctx.addPath(bgPath)
             ctx.strokePath()
 
-            str.draw(at: CGPoint(x: badgeOrigin.x + padH, y: badgeOrigin.y + padV), withAttributes: attrs)
+            str.safeDraw(at: CGPoint(x: badgeOrigin.x + padH, y: badgeOrigin.y + padV), withAttributes: attrs)
 
         case .centerDiagonal:
             let baseSize = min(bounds.width, bounds.height)
@@ -1497,11 +1520,11 @@ final class AnnotationCanvasView: NSView {
                 .foregroundColor: color.withAlphaComponent(0.30)
             ]
             let str = text as NSString
-            let textSize = str.size(withAttributes: attrs)
+            let textSize = str.safeSize(withAttributes: attrs)
 
             ctx.translateBy(x: bounds.midX, y: bounds.midY)
             ctx.rotate(by: .pi / 6.0)
-            str.draw(at: CGPoint(x: -textSize.width / 2, y: -textSize.height / 2), withAttributes: attrs)
+            str.safeDraw(at: CGPoint(x: -textSize.width / 2, y: -textSize.height / 2), withAttributes: attrs)
         }
 
         ctx.restoreGState()
@@ -1557,9 +1580,9 @@ final class AnnotationCanvasView: NSView {
             .font: font,
             .foregroundColor: NSColor.white
         ]
-        let size = str.size(withAttributes: attrs)
+        let size = str.safeSize(withAttributes: attrs)
         let textPt = NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2 + 1)
-        str.draw(at: textPt, withAttributes: attrs)
+        str.safeDraw(at: textPt, withAttributes: attrs)
     }
 
     private func drawPen(ctx: CGContext, points: [CGPoint], color: NSColor, width: CGFloat) {
@@ -1585,7 +1608,7 @@ final class AnnotationCanvasView: NSView {
             .strokeColor: NSColor.black.withAlphaComponent(0.8),
             .strokeWidth: -2.0
         ]
-        (text as NSString).draw(at: origin, withAttributes: attrs)
+        (text as NSString).safeDraw(at: origin, withAttributes: attrs)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -2472,14 +2495,14 @@ final class MagnifierOverlayView: NSView {
             .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .bold),
             .foregroundColor: NSColor.white
         ]
-        (displayText as NSString).draw(at: CGPoint(x: badgeRect.minX + 32, y: badgeRect.minY + badgeH - 24), withAttributes: codeAttrs)
+        (displayText as NSString).safeDraw(at: CGPoint(x: badgeRect.minX + 32, y: badgeRect.minY + badgeH - 24), withAttributes: codeAttrs)
 
         let hintAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9.5),
             .foregroundColor: NSColor(calibratedWhite: 0.70, alpha: 1.0)
         ]
         let hint = "Click: Copy • Space: Kiểu • Esc: Huỷ"
-        (hint as NSString).draw(at: CGPoint(x: badgeRect.minX + 10, y: badgeRect.minY + 8), withAttributes: hintAttrs)
+        (hint as NSString).safeDraw(at: CGPoint(x: badgeRect.minX + 10, y: badgeRect.minY + 8), withAttributes: hintAttrs)
     }
 }
 
@@ -2764,7 +2787,7 @@ final class VideoCardView: NSView, NSDraggingSource {
             thumbPath.fill()
             let icon = "🎥"
             let iconAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 26)]
-            (icon as NSString).draw(at: NSPoint(x: thumbRect.midX - 14, y: thumbRect.midY - 16), withAttributes: iconAttrs)
+            (icon as NSString).safeDraw(at: NSPoint(x: thumbRect.midX - 14, y: thumbRect.midY - 16), withAttributes: iconAttrs)
         }
 
         // Draw title
@@ -2772,7 +2795,7 @@ final class VideoCardView: NSView, NSDraggingSource {
             .font: NSFont.systemFont(ofSize: 13, weight: .bold),
             .foregroundColor: NSColor.white
         ]
-        ("🎥 Đã quay xong video" as NSString).draw(at: NSPoint(x: 104, y: 72), withAttributes: titleAttrs)
+        ("🎥 Đã quay xong video" as NSString).safeDraw(at: NSPoint(x: 104, y: 72), withAttributes: titleAttrs)
 
         // Draw subtitle
         let fileName = URL(fileURLWithPath: videoPath).lastPathComponent
@@ -2780,7 +2803,7 @@ final class VideoCardView: NSView, NSDraggingSource {
             .font: NSFont.systemFont(ofSize: 10.5),
             .foregroundColor: NSColor(calibratedWhite: 0.70, alpha: 1.0)
         ]
-        (fileName as NSString).draw(at: NSPoint(x: 104, y: 52), withAttributes: subAttrs)
+        (fileName as NSString).safeDraw(at: NSPoint(x: 104, y: 52), withAttributes: subAttrs)
     }
 
     override func mouseDown(with event: NSEvent) {
