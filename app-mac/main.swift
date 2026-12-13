@@ -8,15 +8,20 @@ import UniformTypeIdentifiers
 
 // MARK: - Safe text drawing
 
-// macOS 27: đo/vẽ chữ bằng dictionary thuộc tính Swift bridge tạm đôi khi làm CoreText
-// đọc ra giá trị nil và văng NSInvalidArgumentException (TAttributes::ApplyFont), làm app
-// thoát giữa lúc chụp. Gắn từng thuộc tính vào NSMutableAttributedString để AppKit tự giữ
-// dictionary thật của nó, không đưa dictionary bridge sang CoreText.
+// macOS 27: NSFont.monospacedSystemFont(...) đôi khi trả nil dù Swift coi là non-optional.
+// Giá trị nil đó nằm trong dictionary thuộc tính và làm AppKit/CoreText văng
+// NSInvalidArgumentException ("nil value"), app thoát giữa lúc chụp (crash 11–13/12, cả ở
+// CoreText lẫn addAttribute). Bỏ qua thuộc tính nil thay vì đưa sang Objective-C.
 extension NSString {
     private func safeAttributed(_ attrs: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let s = NSMutableAttributedString(string: self as String)
         let range = NSRange(location: 0, length: s.length)
-        for (key, value) in attrs { s.addAttribute(key, value: value, range: range) }
+        for (key, value) in attrs {
+            let object = value as AnyObject
+            // Đọc thẳng con trỏ: so sánh với nil sẽ bị trình biên dịch bỏ vì kiểu non-optional.
+            guard unsafeBitCast(object, to: UInt.self) != 0 else { continue }
+            s.addAttribute(key, value: object, range: range)
+        }
         return s
     }
 
@@ -696,7 +701,7 @@ final class OverlayView: NSView {
         NSColor(calibratedWhite: 0.1, alpha: 0.85).setFill()
         path.fill()
 
-        (text as NSString).draw(
+        (text as NSString).safeDraw(
             at: NSPoint(x: pillRect.origin.x + 8, y: pillRect.origin.y + (20 - textSize.height) / 2),
             withAttributes: attrs
         )
